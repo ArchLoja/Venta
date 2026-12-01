@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -134,7 +135,6 @@
 
     <select id="loginVendedor">
       <option value="GUERRERO">GUERRERO</option>
-      
     </select>
 
     <label for="loginClave">Clave del vendedor</label>
@@ -153,7 +153,6 @@
       Entrar
     </button>
 
-    <!-- Solo aparece si todavía hay una sesión guardada -->
     <button class="sec hidden" id="btnVolver" onclick="volver()">
       Volver
     </button>
@@ -185,9 +184,11 @@
 
     <input
       id="cedula"
-      type="tel"
+      type="text"
       inputmode="numeric"
-      placeholder="Número cedula"
+      maxlength="10"
+      placeholder="Número de cédula"
+      autocomplete="off"
     >
 
     <button onclick="consultar()">
@@ -272,7 +273,8 @@
 
   function leer(k, def) {
     try {
-      return JSON.parse(localStorage.getItem(k)) || def;
+      var valor = localStorage.getItem(k);
+      return valor === null ? def : JSON.parse(valor);
     } catch (e) {
       return def;
     }
@@ -301,32 +303,91 @@
   }
 
 
+  // ===== NORMALIZACIÓN DE CÉDULAS =====
+
+  function normalizarCedula(cedula) {
+    return String(cedula)
+      .trim()
+      .replace(/\D/g, '')
+      .replace(/^0+/, '');
+  }
+
+
+  // Busca primero la cédula original y después la normalizada.
+  // Así puede encontrar registros guardados sin el cero inicial.
+
+  function buscarPersona(snapshot, cedula) {
+
+    if (!snapshot || !snapshot.personas) {
+      return null;
+    }
+
+    var original = String(cedula).trim();
+    var normalizada = normalizarCedula(original);
+
+    return snapshot.personas[original] ||
+           snapshot.personas[normalizada] ||
+           null;
+  }
+
+
+  // Devuelve la clave exacta con la que está guardada
+  // la persona dentro del snapshot.
+
+  function obtenerCedulaGuardada(snapshot, cedula) {
+
+    if (!snapshot || !snapshot.personas) {
+      return null;
+    }
+
+    var original = String(cedula).trim();
+    var normalizada = normalizarCedula(original);
+
+    if (snapshot.personas[original]) {
+      return original;
+    }
+
+    if (snapshot.personas[normalizada]) {
+      return normalizada;
+    }
+
+    return null;
+  }
+
+
   // ===== CONTROL DEL BOTÓN CAMBIAR VENDEDOR =====
 
   function actualizarBotonCambio() {
 
     var btn = $('btnCambiar');
 
-    if (!btn) return;
+    if (btn) {
 
-    if (navigator.onLine) {
+      if (navigator.onLine) {
 
-      btn.disabled = false;
-      btn.textContent = 'Cambiar vendedor';
+        btn.disabled = false;
+        btn.textContent = 'Cambiar vendedor';
 
-    } else {
+      } else {
 
-      btn.disabled = true;
-      btn.textContent = 'Cambiar vendedor (sin internet)';
+        btn.disabled = true;
+        btn.textContent = 'Cambiar vendedor (sin internet)';
+
+      }
 
     }
 
-    // Login: avisar y bloquear "Entrar" mientras no haya internet
     var aviso = $('avisoLogin');
     var be = $('btnEntrar');
 
-    if (aviso) aviso.classList.toggle('hidden', navigator.onLine);
-    if (be) be.disabled = !navigator.onLine;
+    if (aviso) {
+      aviso.classList.toggle('hidden', navigator.onLine);
+    }
+
+    if (be) {
+      be.disabled = !navigator.onLine;
+    }
+
   }
 
 
@@ -345,10 +406,13 @@
       ? 'Vendedor: ' + a.v
       : '';
 
-    // "Volver" solo se muestra en el login si todavía hay sesión guardada
     var btnV = $('btnVolver');
+
     btnV.classList.toggle('hidden', !(n === 0 && a));
-    if (a) btnV.textContent = 'Volver como ' + a.v;
+
+    if (a) {
+      btnV.textContent = 'Volver como ' + a.v;
+    }
 
     actualizarBotonCambio();
   }
@@ -464,7 +528,6 @@
           return;
         }
 
-        // Aquí sí se reemplaza la sesión anterior (login exitoso)
         guardar(K_AUTH, {
           v: v,
           c: c
@@ -504,7 +567,6 @@
 
   function cambiarVendedor() {
 
-    // Bloquear el cambio si no hay internet.
     if (!navigator.onLine) {
 
       actualizarBotonCambio();
@@ -516,7 +578,6 @@
 
     }
 
-    // No permitir cambiar si existen compras pendientes.
     if (leer(K_COLA, []).length) {
 
       return mostrar(
@@ -526,8 +587,6 @@
 
     }
 
-    // OJO: ya NO se borra K_AUTH ni K_SNAP aquí.
-    // Se reemplazan solo cuando el nuevo login sea exitoso (en entrar()).
     cedulaActual = '';
     $('cedula').value = '';
     $('monto').value = '';
@@ -540,7 +599,7 @@
   }
 
 
-  // ===== VOLVER (cancelar el cambio de vendedor) =====
+  // ===== VOLVER =====
 
   function volver() {
 
@@ -644,13 +703,16 @@
         guardar(K_COLA, restante);
 
 
-        // Descontar localmente las compras que siguen pendientes.
+        // Recuperar snapshot actualizado.
 
         var snap = d.snapshot;
 
+        // Descontar localmente las compras que siguen pendientes.
+        // Se busca también por la cédula normalizada.
+
         restante.forEach(function(c) {
 
-          var p = snap.personas[c.cedula];
+          var p = buscarPersona(snap, c.cedula);
 
           if (p) {
             snap.grupos[p.g].saldo -= c.monto;
@@ -719,12 +781,14 @@
 
     var s = leer(K_SNAP, null);
 
-    var p = s && s.personas[cedulaActual];
+    var p = s && buscarPersona(s, cedulaActual);
 
     if (p) {
+
       $('saldo').textContent = Math.round(
         s.grupos[p.g].saldo
       );
+
     }
 
   }
@@ -738,33 +802,46 @@
 
     ocultarMsg();
 
-    if (!c) {
+    // Validar que sean exactamente 10 dígitos.
+
+    if (!/^\d{10}$/.test(c)) {
+
       return mostrar(
-        'Ingrese un número de cédula.',
+        'Ingrese una cédula de 10 dígitos.',
         'error'
       );
+
     }
 
     var s = leer(K_SNAP, null);
 
     if (!s) {
+
       return mostrar(
         'Sin datos locales. Conéctese a internet al menos una vez.',
         'error'
       );
+
     }
 
-    var p = s.personas[c];
+    // Buscar con la cédula original o sin el cero inicial.
+
+    var p = buscarPersona(s, c);
 
     if (!p) {
+
       return mostrar(
         'Cédula no encontrada (datos de ' +
         new Date(s.ts).toLocaleString() + ').',
         'error'
       );
+
     }
 
-    cedulaActual = c;
+    // Guardar la clave real utilizada en el snapshot.
+    // Esto permite que las compras y el saldo usen el mismo registro.
+
+    cedulaActual = obtenerCedulaGuardada(s, c);
 
     $('quien').textContent =
       p.n + ' (' + p.r + ') - Grupo de ' +
@@ -799,13 +876,17 @@
 
     }
 
-    var p = s.personas[cedulaActual];
+    // Buscar la persona usando la cédula normalizada.
+
+    var p = buscarPersona(s, cedulaActual);
 
     if (!p) {
+
       return mostrar(
         'Cédula no encontrada.',
         'error'
       );
+
     }
 
     var g = s.grupos[p.g];
@@ -817,18 +898,22 @@
       monto <= 0 ||
       monto % 1 !== 0
     ) {
+
       return mostrar(
         'Ingrese un monto entero mayor a 0.',
         'error'
       );
+
     }
 
     if (monto > g.saldo) {
+
       return mostrar(
         'No dispone de tanto cupo. Sobrepasa el cupo disponible (' +
         Math.round(g.saldo) + ').',
         'error'
       );
+
     }
 
 
@@ -840,6 +925,8 @@
         Math.random().toString(36).slice(2, 8),
 
       ts: Date.now(),
+
+      // Se envía la clave real del registro del snapshot.
 
       cedula: cedulaActual,
 
@@ -854,6 +941,7 @@
     guardar(K_COLA, cola);
 
     // Descuento local inmediato.
+
     g.saldo -= monto;
 
     guardar(K_SNAP, s);
