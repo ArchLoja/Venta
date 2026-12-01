@@ -299,7 +299,9 @@
   function ocultarMsg() {
     $('msg').className = 'msg hidden';
   }
-
+  function normalizarCedula(c) {
+    return String(c).trim().replace(/^0+/, '');
+  }
 
   // ===== CONTROL DEL BOTÓN CAMBIAR VENDEDOR =====
 
@@ -754,7 +756,9 @@
       );
     }
 
-    var p = s.personas[c];
+    var cedulaNormalizada = normalizarCedula(c);
+
+    var p = s.personas[c] || s.personas[cedulaNormalizada];
 
     if (!p) {
       return mostrar(
@@ -764,7 +768,7 @@
       );
     }
 
-    cedulaActual = c;
+    cedulaActual = cedulaNormalizada;
 
     $('quien').textContent =
       p.n + ' (' + p.r + ') - Grupo de ' +
