@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -5,14 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Venta con cupo</title>
 
-  <!-- Configuración de la aplicación -->
   <link rel="manifest" href="./manifest.json">
-
-  <!-- Icono de la aplicación -->
   <link rel="icon" type="image/png" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
-
-  <!-- Color del navegador -->
   <meta name="theme-color" content="#0056D2">
 
   <style>
@@ -127,14 +123,13 @@
   <h2>Venta con cupo</h2>
   <div id="estado"></div>
 
-  <!-- PASO 0: LOGIN -->
+  <!-- LOGIN -->
   <div id="pasoLogin" class="hidden">
 
     <label for="loginVendedor">Vendedor</label>
 
     <select id="loginVendedor">
       <option value="BARBA">BARBA</option>
-
     </select>
 
     <label for="loginClave">Clave del vendedor</label>
@@ -153,13 +148,11 @@
       Entrar
     </button>
 
-    <!-- Solo aparece si todavía hay una sesión guardada -->
     <button class="sec hidden" id="btnVolver" onclick="volver()">
       Volver
     </button>
 
   </div>
-
 
   <!-- BARRA -->
   <div id="barra" class="hidden">
@@ -177,17 +170,18 @@
 
   </div>
 
-
-  <!-- PASO 1: CÉDULA -->
+  <!-- CONSULTAR CÉDULA -->
   <div id="paso1" class="hidden">
 
     <label for="cedula">Número de cédula</label>
 
     <input
       id="cedula"
-      type="tel"
+      type="text"
       inputmode="numeric"
-      placeholder="Número cedula"
+      autocomplete="off"
+      maxlength="10"
+      placeholder="Número de cédula"
     >
 
     <button onclick="consultar()">
@@ -204,8 +198,7 @@
 
   </div>
 
-
-  <!-- PASO 2: COMPRA -->
+  <!-- COMPRA -->
   <div id="paso2" class="hidden">
 
     <div class="info">
@@ -245,13 +238,11 @@
 
   </div>
 
-
   <div id="msg" class="msg hidden"></div>
 
   <div id="rechazadas"></div>
 
 </div>
-
 
 <script>
 
@@ -272,7 +263,8 @@
 
   function leer(k, def) {
     try {
-      return JSON.parse(localStorage.getItem(k)) || def;
+      var v = JSON.parse(localStorage.getItem(k));
+      return v == null ? def : v;
     } catch (e) {
       return def;
     }
@@ -299,9 +291,49 @@
   function ocultarMsg() {
     $('msg').className = 'msg hidden';
   }
+
+
+  // ===== NORMALIZAR CÉDULA =====
+
   function normalizarCedula(c) {
-    return String(c).trim().replace(/^0+/, '');
+    return String(c)
+      .trim()
+      .replace(/\D/g, '')
+      .replace(/^0+/, '');
   }
+
+  // Busca primero la cédula original y luego sin ceros iniciales.
+  function buscarPersona(snapshot, cedula) {
+
+    if (!snapshot || !snapshot.personas) {
+      return null;
+    }
+
+    var original = String(cedula).trim();
+    var normalizada = normalizarCedula(original);
+
+    return snapshot.personas[original] ||
+           snapshot.personas[normalizada] ||
+           null;
+  }
+
+  // Devuelve la clave real con la que está guardada la persona.
+  function obtenerCedulaGuardada(snapshot, cedula) {
+
+    var original = String(cedula).trim();
+    var normalizada = normalizarCedula(original);
+
+    if (snapshot.personas[original]) {
+      return original;
+    }
+
+    if (snapshot.personas[normalizada]) {
+      return normalizada;
+    }
+
+    return null;
+  }
+
 
   // ===== CONTROL DEL BOTÓN CAMBIAR VENDEDOR =====
 
@@ -309,26 +341,28 @@
 
     var btn = $('btnCambiar');
 
-    if (!btn) return;
+    if (btn) {
 
-    if (navigator.onLine) {
-
-      btn.disabled = false;
-      btn.textContent = 'Cambiar vendedor';
-
-    } else {
-
-      btn.disabled = true;
-      btn.textContent = 'Cambiar vendedor (sin internet)';
+      if (navigator.onLine) {
+        btn.disabled = false;
+        btn.textContent = 'Cambiar vendedor';
+      } else {
+        btn.disabled = true;
+        btn.textContent = 'Cambiar vendedor (sin internet)';
+      }
 
     }
 
-    // Login: avisar y bloquear "Entrar" mientras no haya internet
     var aviso = $('avisoLogin');
     var be = $('btnEntrar');
 
-    if (aviso) aviso.classList.toggle('hidden', navigator.onLine);
-    if (be) be.disabled = !navigator.onLine;
+    if (aviso) {
+      aviso.classList.toggle('hidden', navigator.onLine);
+    }
+
+    if (be) {
+      be.disabled = !navigator.onLine;
+    }
   }
 
 
@@ -347,10 +381,13 @@
       ? 'Vendedor: ' + a.v
       : '';
 
-    // "Volver" solo se muestra en el login si todavía hay sesión guardada
     var btnV = $('btnVolver');
+
     btnV.classList.toggle('hidden', !(n === 0 && a));
-    if (a) btnV.textContent = 'Volver como ' + a.v;
+
+    if (a) {
+      btnV.textContent = 'Volver como ' + a.v;
+    }
 
     actualizarBotonCambio();
   }
@@ -372,11 +409,13 @@
       );
 
     var cont = $('rechazadas');
+
     cont.textContent = '';
 
     leer(K_RECH, []).forEach(function(r, i) {
 
       var d = document.createElement('div');
+
       d.className = 'msg error rech';
 
       d.appendChild(
@@ -397,6 +436,7 @@
       };
 
       d.appendChild(a);
+
       cont.appendChild(d);
 
     });
@@ -466,7 +506,6 @@
           return;
         }
 
-        // Aquí sí se reemplaza la sesión anterior (login exitoso)
         guardar(K_AUTH, {
           v: v,
           c: c
@@ -506,7 +545,6 @@
 
   function cambiarVendedor() {
 
-    // Bloquear el cambio si no hay internet.
     if (!navigator.onLine) {
 
       actualizarBotonCambio();
@@ -518,7 +556,6 @@
 
     }
 
-    // No permitir cambiar si existen compras pendientes.
     if (leer(K_COLA, []).length) {
 
       return mostrar(
@@ -528,11 +565,11 @@
 
     }
 
-    // OJO: ya NO se borra K_AUTH ni K_SNAP aquí.
-    // Se reemplazan solo cuando el nuevo login sea exitoso (en entrar()).
     cedulaActual = '';
+
     $('cedula').value = '';
     $('monto').value = '';
+
     ocultarMsg();
 
     paso(0);
@@ -542,7 +579,7 @@
   }
 
 
-  // ===== VOLVER (cancelar el cambio de vendedor) =====
+  // ===== VOLVER =====
 
   function volver() {
 
@@ -600,9 +637,6 @@
           return;
         }
 
-
-        // Quitar de la cola solamente lo que se envió.
-
         var enviadas = {};
 
         cola.forEach(function(c) {
@@ -612,9 +646,6 @@
         var restante = leer(K_COLA, []).filter(function(c) {
           return !enviadas[c.id];
         });
-
-
-        // Guardar compras rechazadas.
 
         var rech = leer(K_RECH, []);
 
@@ -645,14 +676,16 @@
 
         guardar(K_COLA, restante);
 
-
-        // Descontar localmente las compras que siguen pendientes.
-
         var snap = d.snapshot;
 
+        if (!snap || !snap.personas || !snap.grupos) {
+          throw new Error('Respuesta del servidor sin snapshot válido.');
+        }
+
+        // Descontar las compras que todavía siguen pendientes.
         restante.forEach(function(c) {
 
-          var p = snap.personas[c.cedula];
+          var p = buscarPersona(snap, c.cedula);
 
           if (p) {
             snap.grupos[p.g].saldo -= c.monto;
@@ -662,17 +695,18 @@
 
         guardar(K_SNAP, snap);
 
-
         if (cola.length) {
 
-          var ok = d.resultados.filter(function(x) {
+          var resultados = d.resultados || [];
+
+          var ok = resultados.filter(function(x) {
             return x.ok;
           }).length;
 
           mostrar(
             'Sincronizado: ' + ok + ' de ' +
-            d.resultados.length + ' compras aceptadas.',
-            ok === d.resultados.length ? 'ok' : 'warn'
+            resultados.length + ' compras aceptadas.',
+            ok === resultados.length ? 'ok' : 'warn'
           );
 
         } else if (manual) {
@@ -721,12 +755,14 @@
 
     var s = leer(K_SNAP, null);
 
-    var p = s && s.personas[cedulaActual];
+    var p = s && buscarPersona(s, cedulaActual);
 
     if (p) {
+
       $('saldo').textContent = Math.round(
         s.grupos[p.g].saldo
       );
+
     }
 
   }
@@ -747,6 +783,13 @@
       );
     }
 
+    if (!/^\d{10}$/.test(c)) {
+      return mostrar(
+        'Ingrese una cédula de 10 dígitos.',
+        'error'
+      );
+    }
+
     var s = leer(K_SNAP, null);
 
     if (!s) {
@@ -756,9 +799,7 @@
       );
     }
 
-    var cedulaNormalizada = normalizarCedula(c);
-
-    var p = s.personas[c] || s.personas[cedulaNormalizada];
+    var p = buscarPersona(s, c);
 
     if (!p) {
       return mostrar(
@@ -768,7 +809,8 @@
       );
     }
 
-    cedulaActual = cedulaNormalizada;
+    // Guardar la clave real que existe en el snapshot.
+    cedulaActual = obtenerCedulaGuardada(s, c);
 
     $('quien').textContent =
       p.n + ' (' + p.r + ') - Grupo de ' +
@@ -777,6 +819,8 @@
     $('saldo').textContent = Math.round(
       s.grupos[p.g].saldo
     );
+
+    $('monto').value = '';
 
     paso(2);
 
@@ -803,7 +847,7 @@
 
     }
 
-    var p = s.personas[cedulaActual];
+    var p = buscarPersona(s, cedulaActual);
 
     if (!p) {
       return mostrar(
@@ -835,7 +879,6 @@
       );
     }
 
-
     var cola = leer(K_COLA, []);
 
     cola.push({
@@ -845,6 +888,7 @@
 
       ts: Date.now(),
 
+      // Se envía la clave real del snapshot.
       cedula: cedulaActual,
 
       vendedor: a.v,
@@ -857,7 +901,6 @@
 
     guardar(K_COLA, cola);
 
-    // Descuento local inmediato.
     g.saldo -= monto;
 
     guardar(K_SNAP, s);
@@ -893,7 +936,6 @@
     cedulaActual = '';
 
     $('cedula').value = '';
-
     $('monto').value = '';
 
     ocultarMsg();
@@ -917,7 +959,6 @@
 
   });
 
-
   window.addEventListener('offline', function() {
 
     actualizarBotonCambio();
@@ -927,7 +968,7 @@
   });
 
 
-  // Sincronización automática cada minuto.
+  // ===== SINCRONIZACIÓN AUTOMÁTICA =====
 
   setInterval(function() {
 
@@ -942,7 +983,10 @@
 
   if ('serviceWorker' in navigator) {
 
-    navigator.serviceWorker.register('sw.js');
+    navigator.serviceWorker.register('./sw.js')
+      .catch(function(error) {
+        console.error('Error registrando Service Worker:', error);
+      });
 
   }
 
