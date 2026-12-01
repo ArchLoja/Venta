@@ -263,8 +263,8 @@
 
   function leer(k, def) {
     try {
-      var v = JSON.parse(localStorage.getItem(k));
-      return v == null ? def : v;
+      var valor = localStorage.getItem(k);
+      return valor === null ? def : JSON.parse(valor);
     } catch (e) {
       return def;
     }
@@ -293,7 +293,7 @@
   }
 
 
-  // ===== NORMALIZAR CÉDULA =====
+  // ===== NORMALIZACIÓN DE CÉDULAS =====
 
   function normalizarCedula(c) {
     return String(c)
@@ -302,7 +302,6 @@
       .replace(/^0+/, '');
   }
 
-  // Busca primero la cédula original y luego sin ceros iniciales.
   function buscarPersona(snapshot, cedula) {
 
     if (!snapshot || !snapshot.personas) {
@@ -317,8 +316,11 @@
            null;
   }
 
-  // Devuelve la clave real con la que está guardada la persona.
   function obtenerCedulaGuardada(snapshot, cedula) {
+
+    if (!snapshot || !snapshot.personas) {
+      return null;
+    }
 
     var original = String(cedula).trim();
     var normalizada = normalizarCedula(original);
@@ -506,6 +508,11 @@
           return;
         }
 
+        if (!d.snapshot || !d.snapshot.personas || !d.snapshot.grupos) {
+          mostrar('El servidor no devolvió datos válidos.', 'error');
+          return;
+        }
+
         guardar(K_AUTH, {
           v: v,
           c: c
@@ -637,6 +644,14 @@
           return;
         }
 
+        var snap = d.snapshot;
+
+        if (!snap || !snap.personas || !snap.grupos) {
+          throw new Error('Respuesta del servidor sin snapshot válido.');
+        }
+
+        var resultados = d.resultados || [];
+
         var enviadas = {};
 
         cola.forEach(function(c) {
@@ -649,7 +664,7 @@
 
         var rech = leer(K_RECH, []);
 
-        (d.resultados || []).forEach(function(res) {
+        resultados.forEach(function(res) {
 
           if (!res.ok) {
 
@@ -676,18 +691,12 @@
 
         guardar(K_COLA, restante);
 
-        var snap = d.snapshot;
-
-        if (!snap || !snap.personas || !snap.grupos) {
-          throw new Error('Respuesta del servidor sin snapshot válido.');
-        }
-
-        // Descontar las compras que todavía siguen pendientes.
+        // Reaplicar las compras que siguen pendientes al snapshot nuevo.
         restante.forEach(function(c) {
 
           var p = buscarPersona(snap, c.cedula);
 
-          if (p) {
+          if (p && snap.grupos[p.g]) {
             snap.grupos[p.g].saldo -= c.monto;
           }
 
@@ -696,8 +705,6 @@
         guardar(K_SNAP, snap);
 
         if (cola.length) {
-
-          var resultados = d.resultados || [];
 
           var ok = resultados.filter(function(x) {
             return x.ok;
@@ -757,7 +764,7 @@
 
     var p = s && buscarPersona(s, cedulaActual);
 
-    if (p) {
+    if (p && s.grupos[p.g]) {
 
       $('saldo').textContent = Math.round(
         s.grupos[p.g].saldo
@@ -776,32 +783,27 @@
 
     ocultarMsg();
 
-    if (!c) {
-      return mostrar(
-        'Ingrese un número de cédula.',
-        'error'
-      );
-    }
-
     if (!/^\d{10}$/.test(c)) {
       return mostrar(
-        'Ingrese una cédula de 10 dígitos.',
+        'Ingrese una cédula válida de 10 dígitos.',
         'error'
       );
     }
 
     var s = leer(K_SNAP, null);
 
-    if (!s) {
+    if (!s || !s.personas || !s.grupos) {
       return mostrar(
-        'Sin datos locales. Conéctese a internet al menos una vez.',
+        'Sin datos locales válidos. Conéctese a internet al menos una vez.',
         'error'
       );
     }
 
     var p = buscarPersona(s, c);
 
-    if (!p) {
+    var cedulaGuardada = obtenerCedulaGuardada(s, c);
+
+    if (!p || !cedulaGuardada || !s.grupos[p.g]) {
       return mostrar(
         'Cédula no encontrada (datos de ' +
         new Date(s.ts).toLocaleString() + ').',
@@ -809,8 +811,8 @@
       );
     }
 
-    // Guardar la clave real que existe en el snapshot.
-    cedulaActual = obtenerCedulaGuardada(s, c);
+    // Guardar la clave real del snapshot.
+    cedulaActual = cedulaGuardada;
 
     $('quien').textContent =
       p.n + ' (' + p.r + ') - Grupo de ' +
@@ -836,7 +838,7 @@
     var a = auth();
     var s = leer(K_SNAP, null);
 
-    if (!a || !s) {
+    if (!a || !s || !s.personas || !s.grupos) {
 
       paso(0);
 
@@ -849,7 +851,7 @@
 
     var p = buscarPersona(s, cedulaActual);
 
-    if (!p) {
+    if (!p || !s.grupos[p.g]) {
       return mostrar(
         'Cédula no encontrada.',
         'error'
@@ -888,7 +890,6 @@
 
       ts: Date.now(),
 
-      // Se envía la clave real del snapshot.
       cedula: cedulaActual,
 
       vendedor: a.v,
